@@ -57,4 +57,4 @@ jobs:
         run: |
           tag="v1.0.${{ github.run_number }}"
           gh release create "$tag" out/*.apk --title "DocReader $tag" \
-            --notes "Download DocReader.apk and install it."
+            --notes "$(git log -1 --pretty=%B | head -1)"

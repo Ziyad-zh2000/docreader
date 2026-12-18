@@ -102,6 +102,21 @@ class MainActivity : AppCompatActivity() {
         })
 
         b.btnPerm.setOnClickListener { requestAccess() }
+
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        b.toolbar.menu.add(0, 1, 0, "Rechercher des mises à jour")
+        b.toolbar.menu.add(0, 2, 1, "À propos")
+        b.toolbar.setOnMenuItemClickListener { mi ->
+            when (mi.itemId) {
+                1 -> Updater.check(this, lifecycleScope, manual = true)
+                2 -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("DocReader $version")
+                    .setMessage("Lecteur de documents sans publicité : PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, texte.\n\nLes documents restent sur le téléphone. La seule connexion sert à vérifier les mises à jour.")
+                    .setPositiveButton("OK", null).show()
+            }
+            true
+        }
+        Updater.check(this, lifecycleScope)
     }
 
     override fun onResume() {

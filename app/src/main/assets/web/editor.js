@@ -1418,10 +1418,102 @@ const Editor = (() => {
 })();
 window.Editor = Editor;
 
+/* PDF -> editable Word: rebuild paragraphs from the PDF's text (layout is simplified) */
+async function pdfToHtml(pdf, onProgress) {
+  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+  const out = [];
+  let chars = 0;
+  for (let k = 1; k <= pdf.numPages; k++) {
+    if (onProgress) onProgress(k, pdf.numPages);
+    const page = await pdf.getPage(k);
+    const vp = page.getViewport({ scale: 1 });
+    const tc = await page.getTextContent();
+    const items = tc.items.filter(i => i.str != null && i.transform).map(i => {
+      const [a, b, c, d, x, y] = i.transform;
+      const size = Math.max(1, Math.hypot(c, d) || Math.abs(a));
+      const st = tc.styles[i.fontName] || {};
+      return { s: i.str.replace(/[\uF0B7\uF0A7\uF06C\uF0D8\uF076\uF0FC]/g, '•'), x, y, w: i.width || 0, size, eol: i.hasEOL, rtl: i.dir === 'rtl' || RTL.test(i.str),
+        bold: /bold|black|heavy/i.test((st.fontFamily || '') + ' ' + (i.fontName || '')) };
+    }).filter(i => i.s.length);
+    chars += items.reduce((n, i) => n + i.s.trim().length, 0);
+    // group into lines (same baseline)
+    items.sort((p, q) => q.y - p.y || p.x - q.x);
+    const lines = [];
+    for (const it of items) {
+      const ln = lines.find(l => Math.abs(l.y - it.y) < Math.min(l.size, it.size) * 0.45);
+      if (ln) { ln.items.push(it); ln.size = Math.max(ln.size, it.size); }
+      else lines.push({ y: it.y, size: it.size, items: [it] });
+    }
+    lines.sort((p, q) => q.y - p.y);
+    const lineText = l => {
+      const rtl = l.items.filter(i => i.rtl).length > l.items.length / 2;
+      const its = [...l.items].sort((p, q) => rtl ? q.x - p.x : p.x - q.x);
+      let t = '', prev = null;
+      for (const i of its) {
+        if (prev) {
+          const gap = rtl ? prev.x - (i.x + i.w) : i.x - (prev.x + prev.w);
+          if (gap > i.size * 0.18 && !/\s$/.test(t) && !/^\s/.test(i.s)) t += gap > i.size * 2.5 ? '\t' : ' ';
+        }
+        t += i.s;
+        prev = i;
+      }
+      const bySize = {};
+      for (const i of its) bySize[Math.round(i.size * 2)] = (bySize[Math.round(i.size * 2)] || 0) + i.s.length;
+      const main = +Object.entries(bySize).sort((p, q) => q[1] - p[1])[0][0] / 2;
+      return { t: t.replace(/\s+$/, ''), rtl, main, bold: its.every(i => i.bold), x: Math.min(...its.map(i => i.x)), right: Math.max(...its.map(i => i.x + i.w)) };
+    };
+    // group lines into paragraphs
+    let para = null;
+    const flush = () => {
+      if (!para) return;
+      const sizePt = Math.round(para.size * 2) / 2;
+      const center = Math.abs((para.x + para.right) / 2 - vp.width / 2) < vp.width * 0.06 && (para.right - para.x) < vp.width * 0.7;
+      const style = `font-size:${Math.min(72, Math.max(6, sizePt))}pt${para.bold ? ';font-weight:700' : ''}`;
+      const align = center ? ' style="text-align:center" data-jc="center"' : '';
+      out.push(`<p dir="${para.rtl ? 'rtl' : 'ltr'}" data-bidi="${para.rtl ? 1 : 0}"${center ? ' data-jc="center"' : ''}><span style="${style}">${esc(para.text)}</span></p>`);
+      para = null;
+    };
+    let prevY = null;
+    for (const l of lines) {
+      const lt = lineText(l);
+      if (!lt.t.trim()) continue;
+      const gap = prevY == null ? 0 : prevY - l.y;
+      const newPara = !para || gap > lt.main * 1.75 || Math.abs(lt.main - para.size) > 0.6 || lt.rtl !== para.rtl ||
+        /[.:!?؟]$/.test(para.text) && gap > l.size * 1.3 || /^\s*([-•▪●◦*–]|\d+[.)])(\s|$)/.test(lt.t);
+      if (newPara) {
+        flush();
+        para = { text: lt.t, size: lt.main, rtl: lt.rtl, bold: lt.bold, x: lt.x, right: lt.right };
+      } else {
+        para.text += (para.text.endsWith('-') ? '' : ' ') + lt.t.trim();
+        para.x = Math.min(para.x, lt.x); para.right = Math.max(para.right, lt.right);
+        para.bold = para.bold && lt.bold;
+      }
+      prevY = l.y;
+    }
+    flush();
+    if (k < pdf.numPages) out.push('<p><span class="opaque pgbreak" contenteditable="false" data-gen="page">Saut de page</span></p>');
+  }
+  return { html: out.join(''), chars };
+}
+
 // entry points used by the Android toolbar ("Modifier")
 App.startEdit = async () => {
   try {
     if (App.kind === 'docx') await Editor.open(App.bytes);
+    else if (App.kind === 'pdf') {
+      const st = document.getElementById('status');
+      st.style.display = 'flex';
+      document.getElementById('statusText').textContent = 'Conversion du PDF en Word…';
+      const { html, chars } = await pdfToHtml(App.pdf, (k, n) => { document.getElementById('statusText').textContent = `Conversion du PDF en Word… page ${k} / ${n}`; });
+      st.style.display = 'none';
+      if (chars < 20) {
+        if (window.Android && Android.onError) Android.onError('Ce PDF ne contient pas de texte (c\'est une image ou un document scanné) : il ne peut pas être converti en Word.');
+        else alert('PDF sans texte');
+        return;
+      }
+      await Editor.open(null, { html, dirty: true, name: App.name.replace(/\.pdf$/i, '') + '.docx', isNew: true });
+    }
     else if (App.kind === 'doc') await Editor.open(null, { html: Legacy.docToHtml(), dirty: true });
     else if (App.kind === 'text' || App.kind === 'rtf' || App.kind === 'odt' || App.kind === 'markdown') {
       // bring the text into a new Word document

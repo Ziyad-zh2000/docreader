@@ -113,6 +113,7 @@ class ViewerActivity : AppCompatActivity() {
         supportActionBar?.title = name
         setupWeb()
         setupFind()
+        b.fabEdit.setOnClickListener { js("App.startEdit()") }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -230,6 +231,7 @@ class ViewerActivity : AppCompatActivity() {
             jsSearch = o.optString("search") == "js"
             pages = o.optInt("pages")
             if (o.optBoolean("editing")) setEditing(true)
+            updateFab()
             if (pages > 0) supportActionBar?.subtitle = if (kind == "pdf") "Page 1 / $pages" else "$pages ${if (kind == "pptx" || kind == "ppt" || kind == "odp") "diapositives" else "pages"}"
             invalidateOptionsMenu()
         }
@@ -284,8 +286,21 @@ class ViewerActivity : AppCompatActivity() {
         fun close() = runOnUiThread { finish() }
     }
 
+    private fun canEdit() = editable || kind in listOf("doc", "text", "rtf", "odt", "markdown")
+
+    /** big "Modifier" button on every Word file (and "Modifier en Word" on PDFs / text) */
+    private fun updateFab() {
+        b.fabEdit.visibility = if (canEdit() && !editing) View.VISIBLE else View.GONE
+        b.fabEdit.text = when (kind) {
+            "docx" -> "Modifier"
+            "pdf" -> "Modifier en Word"
+            else -> "Modifier dans Word"
+        }
+    }
+
     private fun setEditing(on: Boolean) {
         editing = on
+        updateFab()
         b.toolbar.visibility = if (on) View.GONE else View.VISIBLE
         b.web.settings.setSupportZoom(!on)
         b.web.settings.builtInZoomControls = !on
@@ -480,10 +495,9 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        val convertible = kind in listOf("doc", "text", "rtf", "odt", "markdown")
         menu.findItem(R.id.m_edit).apply {
-            isVisible = editable || convertible
-            title = if (kind == "docx") "Modifier" else "Modifier dans Word"
+            isVisible = canEdit()
+            title = when (kind) { "docx" -> "Modifier"; "pdf" -> "Modifier en Word"; else -> "Modifier dans Word" }
         }
         menu.findItem(R.id.m_page).isVisible = kind == "pdf" && pages > 1
         val hasFile = uri != null

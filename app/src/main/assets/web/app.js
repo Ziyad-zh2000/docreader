@@ -213,6 +213,7 @@ async function renderPdf(bytes) {
   });
   task.onPassword = async (cb, reason) => cb(await askPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD));
   const pdf = await task.promise;
+  App.pdf = pdf;
   const n = pdf.numPages;
   const box = document.createElement('div');
   box.className = 'pdf';
@@ -377,7 +378,7 @@ async function renderPdf(bytes) {
   };
   App.clearSearch = () => { hitQuery = ''; lastHit = 0; rendered.forEach(markHits); };
 
-  loaded({ kind: 'pdf', pages: n, search: 'js' });
+  loaded({ kind: 'pdf', pages: n, search: 'js', editable: true });
   reportPage();
 }
 
