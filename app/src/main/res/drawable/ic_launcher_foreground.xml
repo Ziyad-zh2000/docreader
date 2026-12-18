@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- page with folded corner -->
+    <path android:fillColor="#FFFFFF" android:pathData="M36,28h26l12,12v40h-38z" />
+    <path android:fillColor="#B7CFF5" android:pathData="M62,28v12h12z" />
+    <!-- coloured lines: PDF red, Word blue, Excel green, PowerPoint orange -->
+    <path android:fillColor="#D93025" android:pathData="M42,46h26v4h-26z" />
+    <path android:fillColor="#2B579A" android:pathData="M42,54h26v4h-26z" />
+    <path android:fillColor="#217346" android:pathData="M42,62h26v4h-26z" />
+    <path android:fillColor="#D24726" android:pathData="M42,70h16v4h-16z" />
+</vector>

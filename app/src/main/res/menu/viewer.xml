@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/m_edit" android:title="Modifier" android:icon="@android:drawable/ic_menu_edit" android:visible="false" app:showAsAction="always" />
+    <item android:id="@+id/m_find" android:title="Rechercher" android:icon="@android:drawable/ic_menu_search" app:showAsAction="always" />
+    <item android:id="@+id/m_page" android:title="Aller à la page…" android:visible="false" app:showAsAction="never" />
+    <item android:id="@+id/m_share" android:title="Partager" app:showAsAction="never" />
+    <item android:id="@+id/m_openwith" android:title="Ouvrir avec…" app:showAsAction="never" />
+    <item android:id="@+id/m_print" android:title="Imprimer / Enregistrer en PDF" app:showAsAction="never" />
+    <item android:id="@+id/m_info" android:title="Propriétés" app:showAsAction="never" />
+</menu>
