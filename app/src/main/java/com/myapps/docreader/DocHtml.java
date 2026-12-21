@@ -102,6 +102,7 @@ public final class DocHtml {
         }
 
         private HWPFDocumentCore curDoc;
+        private int spanCount;
         private int curIstd;
 
         @Override
@@ -136,6 +137,9 @@ public final class DocHtml {
             super.outputCharacters(block, run, text);
             Node last = block.getLastChild();
             if (!(last instanceof Element)) return;
+            // a unique mark keeps POI from merging spans: its merge removes nodes in a way that
+            // fails on Android's DOM (NullPointerException in removeChild). Not written out.
+            ((Element) last).setAttribute("data-i", String.valueOf(++spanCount));
             try {
                 Element span = (Element) last;
                 Boolean rtlRun = toggle(run, (short) 0x085A, false);
@@ -591,6 +595,7 @@ public final class DocHtml {
         for (int i = 0; i < attrs.getLength(); i++) {
             Node a = attrs.item(i);
             String name = a.getNodeName(), val = a.getNodeValue();
+            if (name.equals("data-i")) continue;
             if (name.equals("class")) {
                 StringBuilder cls = new StringBuilder();
                 for (String c : val.trim().split("\\s+")) {
