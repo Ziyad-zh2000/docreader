@@ -133,9 +133,9 @@ const Legacy = (() => {
     let html;
     try {
       const res = await fetch((App.meta && App.meta.html) || '/doc/html');
-      if (!res.ok) return false;
+      if (!res.ok) { App.docLayoutError = (await res.text().catch(() => '')) || ('HTTP ' + res.status); return false; }
       html = await res.text();
-    } catch (e) { return false; }
+    } catch (e) { App.docLayoutError = String(e); return false; }
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
     const page = tpl.content.querySelector('.wdoc');
@@ -165,7 +165,7 @@ const Legacy = (() => {
     const blocks = docBlocks(docText(cfb));
     const page = document.createElement('div');
     page.className = 'doc-flow paper';
-    page.appendChild(note('Ancien format Word (.doc) : le texte est affiché sans la mise en page.'));
+    page.appendChild(note('Ancien format Word (.doc) : la mise en page n\'a pas pu être lue, seul le texte est affiché.' + (App.docLayoutError ? ' (' + App.docLayoutError.slice(0, 300) + ')' : '')));
     for (const b of blocks) {
       if (b.p != null) page.appendChild(paraEl(b.p));
       else {

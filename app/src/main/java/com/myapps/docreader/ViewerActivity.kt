@@ -114,6 +114,8 @@ class ViewerActivity : AppCompatActivity() {
         setupWeb()
         setupFind()
         b.fabEdit.setOnClickListener { js("App.startEdit()") }
+        // files opened from WhatsApp and others come straight here: check for updates here too
+        Updater.check(this, lifecycleScope)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

@@ -27,7 +27,7 @@ object Updater {
     /** public repo whose GitHub releases carry the APK (CI publishes one per build) */
     const val RELEASES_REPO = "Ziyad-zh2000/docreader"
     private const val PREFS = "update"
-    private const val DAY = 24L * 3600 * 1000
+    private const val DAY = 3600L * 1000 // at most once an hour
 
     data class Release(val code: Int, val name: String, val apkUrl: String, val notes: String)
 
