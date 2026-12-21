@@ -1123,6 +1123,7 @@ const DocxModel = (() => {
       if (orig && kid(orig, 'tblPr')) { const pr = kid(orig, 'tblPr').cloneNode(true); this.cleanRevisions(pr); out.appendChild(pr); }
       else {
         const pr = this.el('tblPr');
+        if (t.dataset.bidi === '1') pr.appendChild(this.el('bidiVisual'));
         pr.appendChild(this.el('tblW', { w: 0, type: 'auto' }));
         const b = this.el('tblBorders');
         for (const side of ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'])
@@ -1132,8 +1133,14 @@ const DocxModel = (() => {
         out.appendChild(pr);
       }
       const origGrid = orig && kid(orig, 'tblGrid');
+      // widths kept from an imported layout (data-w, twips), from a row of single cells
+      const fullRow = !orig && [...t.rows].find(tr => tr.cells.length === ncols && [...tr.cells].every(td => td.dataset.w));
       if (origGrid && kids(origGrid, 'gridCol').length === ncols) out.appendChild(origGrid.cloneNode(true));
-      else {
+      else if (fullRow) {
+        const g = this.el('tblGrid');
+        for (const td of fullRow.cells) g.appendChild(this.el('gridCol', { w: td.dataset.w }));
+        out.appendChild(g);
+      } else {
         const g = this.el('tblGrid');
         const cw = Math.floor(this.contentWidthPx() * 15 / Math.max(1, ncols));
         for (let i = 0; i < ncols; i++) g.appendChild(this.el('gridCol', { w: cw }));
@@ -1152,13 +1159,23 @@ const DocxModel = (() => {
           if (!tcPr) {
             tcPr = this.el('tcPr');
             const cw = Math.floor(this.contentWidthPx() * 15 / Math.max(1, ncols));
-            tcPr.appendChild(this.el('tcW', { w: cw * (td.colSpan || 1), type: 'dxa' }));
+            tcPr.appendChild(this.el('tcW', { w: td.dataset.w || cw * (td.colSpan || 1), type: 'dxa' }));
+            if (td.dataset.borders) {
+              const b = this.el('tcBorders');
+              ['top', 'left', 'bottom', 'right'].forEach((side, i) => {
+                b.appendChild(td.dataset.borders[i] === '1' ? this.el(side, { val: 'single', sz: 4, space: 0, color: 'auto' }) : this.el(side, { val: 'nil' }));
+              });
+              tcPr.appendChild(b);
+            }
+            if (td.dataset.valign) tcPr.appendChild(this.el('vAlign', { val: td.dataset.valign }));
           }
           this.cleanRevisions(tcPr);
           if (td.dataset.shd != null) {
             if (td.dataset.shd) this.setChild(tcPr, 'shd', TCPR_ORDER, { val: 'clear', color: 'auto', fill: td.dataset.shd });
             else this.dropChild(tcPr, 'shd');
           }
+          if (td.dataset.vmerge === 'restart') this.setChild(tcPr, 'vMerge', TCPR_ORDER, { val: 'restart' });
+          else if (td.dataset.vmerge === 'continue') this.setChild(tcPr, 'vMerge', TCPR_ORDER);
           if ((td.colSpan || 1) > 1) this.setChild(tcPr, 'gridSpan', TCPR_ORDER, { val: td.colSpan });
           else this.dropChild(tcPr, 'gridSpan');
           tc.appendChild(tcPr);

@@ -47,6 +47,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { viewBinding = true }
+    packaging {
+        resources {
+            excludes += listOf("META-INF/versions/**", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.md", "module-info.class")
+        }
+    }
     androidResources {
         // keep pdf.js font files and scripts uncompressed-safe
         noCompress += listOf("pfb")
@@ -63,4 +68,8 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Word 97-2003 (.doc) with its layout (tables, right-to-left, fonts); math is only for Excel formulas
+    implementation("org.apache.poi:poi-scratchpad:5.4.1") {
+        exclude(group = "org.apache.commons", module = "commons-math3")
+    }
 }

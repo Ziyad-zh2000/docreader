@@ -156,13 +156,27 @@ class ViewerActivity : AppCompatActivity() {
         if (u.scheme == "file") File(u.path!!).inputStream() else contentResolver.openInputStream(u)
     } catch (e: Exception) { null }
 
+    // Word 97-2003 (.doc) with its layout, converted on this background thread (Apache POI)
+    private fun docAsHtml(u: Uri): WebResourceResponse {
+        val fail = { msg: String ->
+            WebResourceResponse("text/plain", "utf-8", 500, "Conversion failed", null, ByteArrayInputStream(msg.toByteArray()))
+        }
+        return try {
+            val html = openStream(u)?.use { DocHtml.convert(java.io.BufferedInputStream(it)) } ?: return fail("open")
+            WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
+        } catch (e: Throwable) {
+            fail(e.toString())
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWeb() {
         val loader = WebViewAssetLoader.Builder()
             .setDomain(assetHost)
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .addPathHandler("/doc/", WebViewAssetLoader.PathHandler { _ ->
+            .addPathHandler("/doc/", WebViewAssetLoader.PathHandler { path ->
                 val u = uri ?: return@PathHandler WebResourceResponse("text/plain", null, 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
+                if (path == "html") return@PathHandler docAsHtml(u)
                 val s = openStream(u)
                 if (s == null) WebResourceResponse("text/plain", null, 404, "Not found", null, ByteArrayInputStream(ByteArray(0)))
                 else WebResourceResponse("application/octet-stream", null, s)

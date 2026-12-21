@@ -1,6 +1,7 @@
 /* Renderers for older and less common formats:
  * .doc (Word 97-2003), .ppt (PowerPoint 97-2003), .odt, .odp, .rtf, .epub.
- * The old binary formats are shown as text (their layout is not rebuilt). */
+ * .doc is converted with its layout by the app (Apache POI, served at /doc/html);
+ * when that fails it, like .ppt, is shown as text. */
 'use strict';
 
 const Legacy = (() => {
@@ -127,7 +128,40 @@ const Legacy = (() => {
     return p;
   }
 
+  // the layout version: tables, right-to-left, fonts, shading, pictures
+  async function renderDocLayout() {
+    let html;
+    try {
+      const res = await fetch((App.meta && App.meta.html) || '/doc/html');
+      if (!res.ok) return false;
+      html = await res.text();
+    } catch (e) { return false; }
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const page = tpl.content.querySelector('.wdoc');
+    if (!page || !page.textContent.trim() && !page.querySelector('img')) return false;
+    const style = tpl.content.querySelector('style');
+    if (style) { style.id = 'wdoc-style'; document.head.appendChild(style); }
+    page.querySelectorAll('img').forEach(img => { img.onerror = () => img.remove(); });
+    const box = document.createElement('div');
+    box.className = 'wdoc-view';
+    box.appendChild(page);
+    document.getElementById('root').appendChild(box);
+    document.documentElement.classList.add('gray');
+    const fit = () => {
+      box.style.zoom = 1;
+      const w = page.offsetWidth;
+      if (w) box.style.zoom = Math.min(1, (document.documentElement.clientWidth - 12) / (w + 16));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    App.docLayout = page;
+    loaded({ kind: 'doc', editable: true, legacy: true });
+    return true;
+  }
+
   async function renderDoc(cfb) {
+    if (await renderDocLayout()) return;
     const blocks = docBlocks(docText(cfb));
     const page = document.createElement('div');
     page.className = 'doc-flow paper';
@@ -152,8 +186,89 @@ const Legacy = (() => {
     loaded({ kind: 'doc', editable: true, legacy: true });
   }
 
+  // Word has no rowspan: a merged cell continues in the rows below as an empty "vMerge" cell
+  function expandRowspans(table) {
+    let carry = [];
+    for (const tr of [...table.rows]) {
+      const cells = [...tr.cells], out = [], next = [];
+      const active = carry.slice();
+      let col = 0, ci = 0, guard = 0;
+      while ((ci < cells.length || active.some(a => a.col >= col)) && guard++ < 500) {
+        const a = active.find(x => x.col === col);
+        if (a) {
+          const td = document.createElement('td');
+          td.colSpan = a.span;
+          td.className = 'vmerge';
+          Object.assign(td.dataset, { vmerge: 'continue', w: a.w || '', borders: a.borders || '' });
+          td.innerHTML = '<p><br></p>';
+          out.push(td);
+          col += a.span;
+          if (--a.left > 0) next.push(a);
+          continue;
+        }
+        if (ci >= cells.length) { col++; continue; }
+        const td = cells[ci++], span = td.colSpan || 1;
+        if (td.rowSpan > 1) {
+          td.dataset.vmerge = 'restart';
+          next.push({ col, span, left: td.rowSpan - 1, w: td.dataset.w, borders: td.dataset.borders });
+          td.removeAttribute('rowspan');
+        }
+        out.push(td);
+        col += span;
+      }
+      carry = next;
+      tr.replaceChildren(...out);
+    }
+  }
+
+  // the shown layout, with what the editor needs to keep it written as data-* (twips)
+  function layoutToEditor(page) {
+    const tw = px => Math.round(parseFloat(px || 0) * 15);
+    const c = page.cloneNode(true);
+    const src = [...page.querySelectorAll('p')], dst = [...c.querySelectorAll('p')];
+    src.forEach((p, i) => {
+      const cs = getComputedStyle(p), d = dst[i].dataset;
+      const rtl = cs.direction === 'rtl';
+      d.bidi = rtl ? '1' : '0';
+      const a = cs.textAlign;
+      d.jc = a === 'center' ? 'center' : a === 'justify' ? 'both'
+        : (a === 'right' || (a === 'end' && !rtl) || (a === 'start' && rtl)) === rtl ? 'start' : 'end';
+      if (parseFloat(cs.marginTop)) d.before = tw(cs.marginTop);
+      if (parseFloat(cs.marginBottom)) d.after = tw(cs.marginBottom);
+      else d.after = '0';
+      const start = rtl ? cs.marginRight : cs.marginLeft, end = rtl ? cs.marginLeft : cs.marginRight;
+      if (parseFloat(start)) d.indl = tw(start);
+      if (parseFloat(end)) d.indr = tw(end);
+      if (parseFloat(cs.textIndent)) d.first = tw(cs.textIndent);
+      dst[i].removeAttribute('class');
+      dst[i].removeAttribute('style');
+    });
+    const st = [...page.querySelectorAll('td, th')], dt = [...c.querySelectorAll('td, th')];
+    st.forEach((td, i) => {
+      const cs = getComputedStyle(td), d = dt[i].dataset;
+      d.w = tw(cs.width);
+      const sides = ['Top', 'Left', 'Bottom', 'Right'].map(k => parseFloat(cs['border' + k + 'Width']) > 0 && cs['border' + k + 'Style'] !== 'none');
+      d.borders = sides.map(b => (b ? 1 : 0)).join('');
+      const va = cs.verticalAlign;
+      if (va === 'middle' || va === 'bottom') d.valign = va === 'middle' ? 'center' : 'bottom';
+    });
+    c.querySelectorAll('table').forEach(t => { if (t.dir === 'rtl') t.dataset.bidi = '1'; expandRowspans(t); });
+    // spans keep their look as inline styles (the editor reads computed styles)
+    const ss = [...page.querySelectorAll('span')], ds = [...c.querySelectorAll('span')];
+    ss.forEach((sp, i) => {
+      const cs = getComputedStyle(sp);
+      const fam = cs.fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+      ds[i].style.cssText = `font-family:'${fam}';font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle};color:${cs.color};text-decoration:${cs.textDecorationLine}`;
+      ds[i].removeAttribute('class');
+    });
+    // floating pictures become inline
+    c.querySelectorAll('img').forEach(img => { img.style.float = ''; img.style.margin = ''; });
+    return c.innerHTML;
+  }
+
   // a .docx built from the text of a .doc, so it can be edited and saved
   function docToHtml() {
+    if (App.docLayout) return layoutToEditor(App.docLayout);
     const parts = [];
     const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     const para = s => `<p dir="${/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'}">${esc(s.replace(/[\x0B\x0C]/g, '\n')).replace(/\n/g, '<br>') || '<br>'}</p>`;

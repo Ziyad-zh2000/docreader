@@ -21,7 +21,7 @@ window.App = App;
 function getMeta() {
   if (Host && Host.meta) { try { return JSON.parse(Host.meta()); } catch (e) {} }
   const q = new URLSearchParams(location.search);
-  return { name: q.get('name') || q.get('src') || 'file', src: q.get('src'), mime: q.get('mime') || '' };
+  return { name: q.get('name') || q.get('src') || 'file', src: q.get('src'), html: q.get('html'), mime: q.get('mime') || '' };
 }
 
 function status(text) {
@@ -132,6 +132,7 @@ function decodeText(bytes) {
 async function main() {
   const meta = getMeta();
   App.name = meta.name || 'file';
+  App.meta = meta;
   document.title = App.name;
   if (meta.newDoc) {
     status(null);
